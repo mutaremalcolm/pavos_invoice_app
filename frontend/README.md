@@ -1,75 +1,102 @@
-# React + TypeScript + Vite
+# Pavos Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The frontend application for Pavos, an invoicing and financial management platform.
 
-Currently, two official plugins are available:
+## Technology Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **Framework:** React
+- **Language:** TypeScript
+- **Build Tool:** Vite
+- **Styling:** Tailwind CSS
+- **UI Components:** shadcn/ui
+- **Data Fetching:** TanStack Query
+- **Forms:** React Hook Form
+- **Validation:** Zod
+- **Testing:** Vitest and React Testing Library
 
-## React Compiler
+## Getting Started
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Prerequisites
 
-## Expanding the ESLint configuration
+- Node.js (LTS)
+- Yarn (managed through Corepack)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+### Installation
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+From the `frontend/` directory:
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+corepack enable
+yarn install
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+### Environment Variables
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Create a local environment file:
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```bash
+cp .env.example .env.local
 ```
+
+Configure the required environment variables in `.env.local`.
+
+Never commit local environment files or credentials.
+
+### Development
+
+Start the development server:
+
+```bash
+yarn dev
+```
+
+### Available Scripts
+
+Refer to `package.json` for the authoritative list of available scripts.
+
+Common scripts include:
+
+```bash
+yarn dev
+yarn build
+yarn lint
+yarn test
+```
+
+Only use scripts that are defined in the project configuration.
+
+## Project Structure
+
+```text
+src/
+├── app/           # Application providers and routing
+├── components/    # Shared and reusable UI components
+│   ├── ui/
+│   └── shared/
+├── features/      # Feature-specific modules
+├── hooks/         # Shared React hooks
+├── lib/           # Utilities and configuration
+├── services/      # API and external service integrations
+├── types/         # Shared TypeScript types
+├── styles/        # Global styles
+└── main.tsx       # Application entry point
+```
+
+## Development Conventions
+
+- Use TypeScript for application code.
+- Use PascalCase for React components and camelCase for variables and functions.
+- Use kebab-case for file names.
+- Organise application functionality by feature.
+- Keep reusable components in the shared components directory.
+- Use Zod for schema validation.
+- Use TanStack Query for server-state management.
+- Keep API communication separate from presentation components.
+
+## Backend Integration
+
+The frontend communicates with the Pavos Go API through REST endpoints.
+
+API configuration should be managed through environment variables rather than hardcoded URLs.
+
+Refer to the root project README and architecture documentation for additional information.
