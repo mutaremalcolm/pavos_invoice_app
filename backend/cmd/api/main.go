@@ -22,7 +22,17 @@ func main() {
 	// 2. Initialise logging
 	logger := platform.NewLogger(cfg.Env)
 
-	// 3. Configure the HTTP router
+	// 3. Initialise database connection pool
+	ctx := context.Background()
+	dbPool, err := platform.NewDBPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("failed to connect to database", "error", err)
+		os.Exit(1)
+	}
+	defer dbPool.Close()
+	logger.Info("connected to PostgreSQL")
+
+	// 4. Configure the HTTP router
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -31,6 +41,10 @@ func main() {
 
 	// Basic health check endpoint
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		if err := dbPool.Ping(r.Context()); err != nil {
+			http.Error(w, "Database unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte("OK"))
 	})
