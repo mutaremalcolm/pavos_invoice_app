@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -14,6 +15,58 @@ import (
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/config"
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/platform"
 )
+
+// writeJSON sets the JSON content type, writes the status code, and encodes v.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// healthHandler is a liveness check: it reports that the process is up and
+// serving requests, without touching any dependencies.
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// pinger is satisfied by *pgxpool.Pool (and anything else with a context-aware Ping)
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// readyHandler is a readiness check: it reports whether the service can
+// currently serve traffic, which depends on the database being reachable.
+func readyHandler(db pinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := db.Ping(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"status":   "not_ready",
+				"database": "unavailable",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status":   "ready",
+			"database": "available",
+		})
+	}
+}
+
+// newRouter builds the HTTP router with middleware and routes. It is used by
+// both main and the tests so they exercise the same wiring.
+func newRouter(db pinger) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+
+	// Liveness and readiness  endpoints
+	r.Get("/health", healthHandler)
+	r.Get("/ready", readyHandler(db))
+
+	return r
+}
 
 func main() {
 	// 1. Load configuration
@@ -32,27 +85,10 @@ func main() {
 	defer dbPool.Close()
 	logger.Info("connected to PostgreSQL")
 
-	// 4. Configure the HTTP router
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
-
-	// Basic health check endpoint
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		if err := dbPool.Ping(r.Context()); err != nil {
-			http.Error(w, "Database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
-	})
-
-	// 4. Start the HTTP server
+	// 5. Start the HTTP server
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      r,
+		Handler:      newRouter(dbPool),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  120 * time.Second,
@@ -67,7 +103,7 @@ func main() {
 		}
 	}()
 
-	// 5. Handle graceful shutdown
+	// 6. Handle graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit // Block until a termination signal is received
