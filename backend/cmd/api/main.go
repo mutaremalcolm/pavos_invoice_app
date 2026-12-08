@@ -52,6 +52,22 @@ func readyHandler(db pinger) http.HandlerFunc {
 	}
 }
 
+// newRouter builds the HTTP router with middleware and routes. It is used by
+// both main and the tests so they exercise the same wiring.
+func newRouter(db pinger) http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)
+	r.Use(middleware.Recoverer)
+
+	// Liveness and readiness  endpoints
+	r.Get("/health", healthHandler)
+	r.Get("/ready", readyHandler(db))
+
+	return r
+}
+
 func main() {
 	// 1. Load configuration
 	cfg := config.Load()
@@ -69,21 +85,10 @@ func main() {
 	defer dbPool.Close()
 	logger.Info("connected to PostgreSQL")
 
-	// 4. Configure the HTTP router
-	r := chi.NewRouter()
-	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
-
-	// Liveness and readiness endpoints
-	r.Get("/health", healthHandler)
-	r.Get("/ready", readyHandler(dbPool))
-
 	// 5. Start the HTTP server
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
-		Handler:      r,
+		Handler:      newRouter(dbPool),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  120 * time.Second,
