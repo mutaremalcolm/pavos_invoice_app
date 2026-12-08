@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -14,6 +15,42 @@ import (
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/config"
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/platform"
 )
+
+// writeJSON sets the JSON content type, writes the status code, and encodes v.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// healthHandler is a liveness check: it reports that the process is up and
+// serving requests, without touching any dependencies.
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// pinger is satisfied by *pgxpool.Pool (and anything else with a context-aware Ping)
+type pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// readyHandler is a readiness check: it reports whether the service can
+// currently serve traffic, which depends on the database being reachable.
+func readyHandler(db pinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := db.Ping(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"status":   "not_ready",
+				"database": "unavailable",
+			})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{
+			"status":   "ready",
+			"database": "available",
+		})
+	}
+}
 
 func main() {
 	// 1. Load configuration
@@ -39,17 +76,11 @@ func main() {
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
-	// Basic health check endpoint
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
-		if err := dbPool.Ping(r.Context()); err != nil {
-			http.Error(w, "Database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte("OK"))
-	})
+	// Liveness and readiness endpoints
+	r.Get("/health", healthHandler)
+	r.Get("/ready", readyHandler(dbPool))
 
-	// 4. Start the HTTP server
+	// 5. Start the HTTP server
 	srv := &http.Server{
 		Addr:         ":" + cfg.Port,
 		Handler:      r,
@@ -67,7 +98,7 @@ func main() {
 		}
 	}()
 
-	// 5. Handle graceful shutdown
+	// 6. Handle graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit // Block until a termination signal is received
