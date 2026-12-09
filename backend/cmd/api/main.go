@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/config"
 	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/platform"
+	"github.com/mutaremalcolm/pavos_invoice_app/backend/internal/platform/apiresponse"
 )
 
 // writeJSON sets the JSON content type, writes the status code, and encodes v.
@@ -21,6 +22,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message, requestID string, details ...apiresponse.ErrorDetail) {
+	writeJSON(w, status, apiresponse.NewError(code, message, requestID, details...))
 }
 
 // healthHandler is a liveness check: it reports that the process is up and
@@ -39,10 +44,13 @@ type pinger interface {
 func readyHandler(db pinger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if err := db.Ping(r.Context()); err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"status":   "not_ready",
-				"database": "unavailable",
-			})
+			writeError(
+				w,
+				http.StatusServiceUnavailable,
+				"SERVICE_UNAVAILABLE",
+				"Database is unavailable.",
+				middleware.GetReqID(r.Context()),
+			)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{
@@ -52,18 +60,51 @@ func readyHandler(db pinger) http.HandlerFunc {
 	}
 }
 
+// apiV1RootHandler is a temporary endpoint that proves /api/v1 routing works.
+// It will be replaced once real v1 resources are added.
+func apiV1RootHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message": "pavos invoice api",
+		"version": "v1",
+	})
+}
+
 // newRouter builds the HTTP router with middleware and routes. It is used by
 // both main and the tests so they exercise the same wiring.
 func newRouter(db pinger) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if reqID := middleware.GetReqID(r.Context()); reqID != "" {
+				w.Header().Set("X-Request-ID", reqID)
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
+	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "NOT_FOUND",
+			"The requested resource was not found.",
+			middleware.GetReqID(r.Context()))
+	})
+	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED",
+			"The request method is not allowed for this resource.",
+			middleware.GetReqID(r.Context()))
+	})
+
 	// Liveness and readiness  endpoints
 	r.Get("/health", healthHandler)
 	r.Get("/ready", readyHandler(db))
+
+	// Versioned API
+	r.Route("/api/v1", func(r chi.Router) {
+		r.Get("/", apiV1RootHandler)
+	})
 
 	return r
 }
