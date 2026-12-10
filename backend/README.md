@@ -39,3 +39,6 @@ goose up       # Apply migrations
 goose down     # Roll back last migration
 goose status   # Check status
 \`\`\`
+
+## Testing
+See [docs/testing.md](docs/testing.md).
